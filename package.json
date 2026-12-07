@@ -1,0 +1,7 @@
+{
+  "name": "lontime-bot-1",
+  "version": "1.0.0",
+  "dependencies": {
+    "bedrock-protocol": "latest"
+  }
+}
