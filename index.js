@@ -247,25 +247,27 @@ function getLinkMenuData(chatId) {
 
   if (pending) {
     keyboard.push([{ text: '🔄 Новый код', callback_data: 'regen_link_code' }]);
-    keyboard.push([{ text: '❌ Отменить привязку', callback_data: 'unlink_nick' }]);
-  } else if (u.mcNick) {
-    keyboard.push([{ text: '❌ Отвязать аккаунт', callback_data: 'unlink_nick' }]);
-  }
-  keyboard.push([{ text: '🔙 Назад в меню', callback_data: 'back_main' }]);
-
-  let statusText = '⚠️ Игровой ник ещё не привязан.';
+    function getMainMenuText(chatId) {
+  const u = ensureUser(chatId);
+  const pending = pendingLinks.get(String(chatId));
+  const badge = u.enabled ? '🟢 *ВКЛЮЧЕНЫ*' : '🔴 *ВЫКЛЮЧЕНЫ*';
+  const ankaLabel = currentAnarchy > 0 ? 'Анархия #' + currentAnarchy : 'Хаб';
+  let nickLine = '🎮 Аккаунт: _не привязан_\n';
   if (u.mcNick) {
-    statusText = `✅ Подтверждённый ник: *${u.mcNick.replace(/[*_`]/g, '')}*`;
+    nickLine = '🎮 Аккаунт: *' + u.mcNick.replace(/[*_`]/g, '') + '* ✅\n';
   } else if (pending) {
-    statusText =
-      `⏳ Ожидается подтверждение ника *${pending.nick}*!\n\n` +
-      `1️⃣ Зайди на *${SERVER_IP}* строго на *Анархию #1*\n` +
-      `2️⃣ Напиши в чат команду:\n` +
-      `${TICK}/msg ${BOT_NICK} ${pending.code}${TICK}\n\n` +
-      `⚠️ _Сообщение принимается только на 1-й анархии! Код действует 10 минут._`;
+    nickLine = '⏳ Ожидает код (Анка #1): ' + TICK + '/msg ' + BOT_NICK + ' ' + pending.code + TICK + '\n';
   }
 
-  return {
+  return (
+    '⚙️ ───── ✦ ПАНЕЛЬ УПРАВЛЕНИЯ ✦\n\n' +
+    '📡 Сервер: *LonTime (' + ankaLabel + ')*\n' +
+    nickLine +
+    '📊 Уведомления: ' + badge + '\n' +
+    '────────────────────\nВыбери действие кнопкой ниже:'
+  );
+}
+
     text:
       '🔗 ───── ✦ ПРИВЯЗКА АККАУНТА ✦\n\n' +
       statusText + '\n' +
