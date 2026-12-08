@@ -9,7 +9,7 @@ const SERVER_PORT = 19132;
 const BOT_NICK = 'LontimeWatch1';
 
 const EVENTS = ['дракон', 'киллер', 'древ', 'мистик', 'лихорадк'];
-const SWITCH_MINUTES = 5;
+const SWITCH_MINUTES = 2;
 const DEDUP_MINUTES = 20;
 
 let currentAnarchy = 1;
