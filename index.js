@@ -566,6 +566,7 @@ function startBot() {
 
   client.on('spawn', () => console.log('Бот зашёл на сервер!'));
   client.on('modal_form_request', (p) => {
+    console.log('ФОРМА ХАБА:', p.data);
     parseAnarchyOnlineFromForm(p.data);
     if (++attempts <= 5) {
       setTimeout(() => {
