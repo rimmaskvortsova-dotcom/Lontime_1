@@ -30,12 +30,10 @@ const pendingLinks = new Map();
 const userAction = new Map();
 
 const anarchyStats = {
-  '1': { name: 'Анархия #1', online: null, max: 100 },
-  '2': { name: 'Анархия #2', online: null, max: 100 },
-  '3': { name: 'Анархия #3', online: null, max: 100 },
-  '4': { name: 'Анархия #4', online: null, max: 100 },
-  '5': { name: 'Анархия #5', online: null, max: 100 }
+  '1': { name: 'Анархия #1', online: null, max: 111 },
+  '2': { name: 'Анархия #2', online: null, max: 111 }
 };
+
 let totalServerOnline = null;
 
 function isAdmin(id) { return ADMIN_IDS.has(String(id)); }
@@ -369,10 +367,13 @@ async function refreshServerPing() {
 
 function parseAnarchyOnlineFromForm(rawData) {
   if (!rawData) return;
-  const text = String(rawData);
-  const regex = /Анархия\s*#?(\d+)[^\d]{0,25}(\d+)\s*\/\s*(\d+)/gi;
+  const clean = String(rawData).replace(/§[0-9a-fk-or]/gi, '');
+  const totalMatch = clean.match(/Всего игроков:\s*(\d+)/i);
+  if (totalMatch) totalServerOnline = parseInt(totalMatch[1], 10);
+
+  const regex = /Анархия\s*#?(\d+)[^0-9/]{0,35}(\d+)\s*\/\s*(\d+)/gi;
   let m;
-  while ((m = regex.exec(text)) !== null) {
+  while ((m = regex.exec(clean)) !== null) {
     if (anarchyStats[m[1]]) {
       anarchyStats[m[1]].online = parseInt(m[2], 10);
       anarchyStats[m[1]].max = parseInt(m[3], 10);
