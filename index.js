@@ -6,7 +6,7 @@ const CHAT_ID = (process.env.CHAT_ID || '').trim();
 
 const SERVER_IP = 'play.Lontime.fun';
 const SERVER_PORT = 19132;
-const BOT_NICK = 'LontimeWatch99';
+const BOT_NICK = 'LontimeWatch1';
 
 const EVENTS = ['дракон', 'киллер', 'древ', 'мистик'];
 const SWITCH_MINUTES = 2;
