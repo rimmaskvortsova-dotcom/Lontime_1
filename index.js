@@ -61,8 +61,9 @@ function ensureUser(chatId, from = {}) {
   return users.get(id);
 }
 ensureUser(CHAT_ID, { first_name: 'Admin' });
-function tgApi(method) { return `https://telegram.org{BOT_TOKEN}/${method}`; }
-
+function tgApi(method) {
+  return 'https://' + 'api.telegram.org/bot' + BOT_TOKEN + '/' + method;
+}
 async function sendTg(text, chatId = CHAT_ID, extra = {}) {
   if (!BOT_TOKEN || BOT_TOKEN.includes('ВСТАВЬ')) return null;
   try {
