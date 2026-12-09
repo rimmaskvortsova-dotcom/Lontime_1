@@ -827,7 +827,7 @@ function startBot() {
             has_cancel_reason: false
           });
           currentAnarchy = 1;
-          console.log('Отправлен выбор: Анархия #1');          if (!global.refunded500k) {
+          console.log('Отправлен выбор: Анархия #1');
               if (!global.refunded500k) {
             global.refunded500k = true;
             setTimeout(() => sendMcCommand('/pay Mayncraft_12592 500000'), 10000);
