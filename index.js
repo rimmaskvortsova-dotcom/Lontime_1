@@ -431,6 +431,7 @@ async function pollTelegramUpdates() {
             await ans('');
             adminAction = 'ban_user';
             await sendTg('🔨 Отправьте *ID пользователя* (или игровой ник), чтобы выдать или снять бан:', chat);
+          }
 
           continue;
         }
