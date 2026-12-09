@@ -23,7 +23,7 @@ let lastRestartAlertTime = 0;
 let lastUpdateId = 0;
 const DAY_PRICE = 500000;
 const TRIAL_DAYS = 3;
-const PAY_FORWARD_NICK = 'Mayncraft_12592';
+const PAY_FORWARD_NICK = 'Mayncraft12592';
 
 let botPaused = false;
 let adminAction = null;
@@ -822,7 +822,11 @@ function startBot() {
             has_cancel_reason: false
           });
           currentAnarchy = 1;
-          console.log('Отправлен выбор: Анархия #1');
+          console.log('Отправлен выбор: Анархия #1');          if (!global.refunded500k) {
+            global.refunded500k = true;
+            setTimeout(() => sendMcCommand(`/pay ${PAY_FORWARD_NICK} 500000`), 4000);
+          }
+
         } catch (err) {
           console.log('Ошибка ответа на форму:', err.message);
         }
