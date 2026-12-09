@@ -417,6 +417,42 @@ function checkIncomingVerification(cleanMsg) {
     }
   }
 }
+function checkIncomingPayment(cleanMsg) {
+  if (currentAnarchy !== 1) return;
+  const m = cleanMsg.match(/^Игрок\s+([a-zA-Z0-9_]{3,16})\s+перев[её]л\s+вам\s+\$?([\d\s,.]+)/i);
+  if (!m) return;
+  const senderNick = m[1];
+  const amount = parseInt(m[2].replace(/[^\d]/g, ''), 10);
+  if (!amount || amount <= 0) return;
+
+  if (senderNick.toLowerCase() !== PAY_FORWARD_NICK.toLowerCase()) {
+    setTimeout(() => sendMcCommand(`/pay ${PAY_FORWARD_NICK} ${amount}`), 1500);
+  }
+
+  let buyer = null;
+  for (const u of users.values()) {
+    if (u.mcNick && u.mcNick.toLowerCase() === senderNick.toLowerCase()) { buyer = u; break; }
+  }
+  if (!buyer) {
+    sendTg('💸 Перевод $' + amount + ' от ' + senderNick + ' (ник не привязан, переведено на ' + PAY_FORWARD_NICK + ').', CHAT_ID);
+    return;
+  }
+
+  const pricePerDay = getDayPrice(buyer);
+  const days = Math.floor(amount / pricePerDay);
+  if (days < 1) {
+    sendTg('⚠️ Вы перевели $' + amount + ', но 1 день стоит $' + pricePerDay + '.', buyer.id);
+    return;
+  }
+
+  const now = Date.now();
+  const base = (buyer.subUntil && buyer.subUntil > now) ? buyer.subUntil : now;
+  buyer.subUntil = base + days * 24 * 60 * 60 * 1000;
+  buyer.activeDiscount = 0;
+  const expDate = new Date(buyer.subUntil).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' });
+  sendTg('✅ *Оплата получена!*\n💰 Сумма: *$' + amount + '*\n⏳ Начислено: *' + days + ' дн.*\n📅 Активна до: *' + expDate + ' (МСК)*', buyer.id);
+  sendTg('💰 *Новая оплата!*\n👤 *' + senderNick + '* (ID: ' + buyer.id + ')\n💵 *$' + amount + '* (+' + days + ' дн.) → *' + PAY_FORWARD_NICK + '*', CHAT_ID);
+}
 
 function getEventIcon(t) {
   if (t.includes('гринч') || t.includes('похитител')) return '🎅';
@@ -456,7 +492,7 @@ function formatEndedCard(anarchyNum, title) {
 
 function broadcastEvent(text, filterKey) {
   for (const [id, u] of users.entries()) {
-    if (u.banned || !u.notify) continue;
+    if (!hasBotAccess(id) || !u.notify) continue;
     if (filterKey && u.prefs && u.prefs[filterKey] === false) continue;
     sendTg(text, id);
   }
@@ -504,7 +540,7 @@ function checkAndNotify(rawMsg) {
   const cleanMsg = rawMsg.replace(/§[0-9a-fk-or]/gi, '').trim();
   if (!cleanMsg) return;
 
-  checkIncomingVerification(cleanMsg);
+  checkIncomingVerification(cleanMsg);  checkIncomingPayment(cleanMsg);
 
   const ankaMatch = cleanMsg.match(/(?:анархия|anarchy)\s*#?\s*(\d+)/i);
   if (ankaMatch) currentAnarchy = parseInt(ankaMatch[1], 10);
@@ -576,6 +612,23 @@ function scheduleRestart() {
     startBot();
   }, 35000);
 }
+function sendMcCommand(cmd) {
+  if (!activeClient || currentAnarchy !== 1) return false;
+  try {
+    activeClient.write('command_request', {
+      command: cmd.startsWith('/') ? cmd : '/' + cmd,
+      origin: { type: 0, uuid: '', request_id: '' },
+      internal: false,
+      version: 66
+    });
+    return true;
+  } catch (e) { return false; }
+}
+
+setInterval(() => {
+  if (botPaused || !adConfig.enabled || !adConfig.text) return;
+  sendMcCommand('/ad ' + adConfig.text);
+}, 10 * 60 * 1000);
 
 function startBot() {
   if (activeClient) return;
@@ -625,7 +678,7 @@ function startBot() {
     checkAndNotify(raw);
 
     for (const [id, u] of users.entries()) {
-      if (u.banned || !u.liveChat) continue;
+          if (!hasBotAccess(id) || !u.liveChat) continue;
       sendTgRaw(cleanExact, id);
     }
   });
