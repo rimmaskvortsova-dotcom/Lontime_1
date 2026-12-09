@@ -45,7 +45,7 @@ function ensureUser(chatId, from = {}) {
       id,
       name: from.first_name || 'Игрок',
       username: from.username || null,
-      notify: true,
+      notify: true,      liveChat: false,
       banned: false,
       mcNick: null,
       statusMsgId: null,
@@ -69,6 +69,18 @@ async function sendTg(text, chatId = CHAT_ID, extra = {}) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ chat_id: chatId, text, parse_mode: 'Markdown', ...extra })
+    });
+    const data = await res.json();
+    return data.ok ? data.result.message_id : null;
+  } catch (e) { return null; }
+}
+async function sendTgRaw(text, chatId) {
+  if (!BOT_TOKEN) return null;
+  try {
+    const res = await fetch(tgApi('sendMessage'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, text: text, disable_web_page_preview: true })
     });
     const data = await res.json();
     return data.ok ? data.result.message_id : null;
@@ -100,6 +112,8 @@ function getMenuButtons(chatId) {
     [{ text: u.notify ? '🔕 Выключить уведомления' : '🔔 Включить уведомления', callback_data: u.notify ? 'notify_off' : 'notify_on' }],
     [{ text: '📊 Онлайн серверов', callback_data: 'online_menu' }, { text: '🎯 Фильтр ивентов', callback_data: 'filter_menu' }],
     [{ text: '🔗 Привязка аккаунта', callback_data: 'link_menu' }]
+        [{ text: u.liveChat ? '📺 Трансляция чата: ВКЛ 🟢' : '📺 Трансляция чата: ВЫКЛ 🔴', callback_data: 'toggle_live_chat' }],
+
   ];
   if (isAdmin(chatId)) rows.push([{ text: '👑 Админ-панель', callback_data: 'admin_panel' }]);
   return { reply_markup: { inline_keyboard: rows } };
@@ -220,7 +234,13 @@ async function pollTelegramUpdates() {
           if (cb.data === 'notify_on' || cb.data === 'notify_off') {
             await ans(cb.data === 'notify_on' ? '🔔 Включено' : '🔕 Выключено');
             await sendStatusUpdate(chat, cb.data === 'notify_on');
-          } else if (cb.data === 'online_menu' || cb.data === 'refresh_online') {
+                 } else if (cb.data === 'toggle_live_chat') {
+          user.liveChat = !user.liveChat;
+          await ans(user.liveChat ? '📺 Трансляция чата включена' : '📺 Трансляция чата выключена');
+          if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+          const id = await sendTg(getMainMenuText(chat), chat, getMenuButtons(chat));
+          if (id) user.statusMsgId = id;
+ } else if (cb.data === 'online_menu' || cb.data === 'refresh_online') {
             await refreshServerPing();
             await ans(cb.data === 'refresh_online' ? '🔄 Онлайн обновлён!' : '📊 Онлайн серверов');
             if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
@@ -585,11 +605,20 @@ function startBot() {
   });
 
   client.on('text', (p) => {
-    if (p && p.message) {
-      console.log(`[ЧАТ АНК-${currentAnarchy}]:`, p.message);
-      checkAndNotify(p.message);
+    if (!p || !p.message) return;
+    const raw = String(p.message);
+    const cleanExact = raw.replace(/§[0-9a-fk-or]/gi, '');
+    if (!cleanExact.trim()) return;
+
+    console.log(`[ЧАТ АНК-${currentAnarchy}]:`, cleanExact);
+    checkAndNotify(raw);
+
+    for (const [id, u] of users.entries()) {
+      if (u.banned || !u.liveChat) continue;
+      sendTgRaw(cleanExact, id);
     }
   });
+
 
   client.on('kick', (r) => { console.log('Кик:', JSON.stringify(r)); scheduleRestart(); });
   client.on('error', (e) => { console.log('Ошибка:', e.message); scheduleRestart(); });  client.on('close', () => { console.log('Соединение закрыто'); scheduleRestart(); });
