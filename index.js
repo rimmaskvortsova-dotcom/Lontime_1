@@ -21,22 +21,41 @@ let currentAnarchy = 0;
 let pendingEvent = null;
 let lastRestartAlertTime = 0;
 let lastUpdateId = 0;
+const DAY_PRICE = 500000;
+const TRIAL_DAYS = 3;
+const PAY_FORWARD_NICK = 'Mayncraft_12592';
+
+let botPaused = false;
 let adminAction = null;
+const adConfig = { enabled: false, text: 'Лучший бот мониторинга ивентов Lontime!' };
 
 const scheduledAlerts = new Set();
 const recentAnnounces = new Map();
 const users = new Map();
 const pendingLinks = new Map();
-const userAction = new Map();
+const promoCodes = new Map();
 
 const anarchyStats = {
-  '1': { name: 'Анархия #1', online: null, max: 111 },
-  '2': { name: 'Анархия #2', online: null, max: 111 }
+  '1': { name: 'Анархия #1', online: null, max: 110 },
+  '2': { name: 'Анархия #2', online: null, max: 110 }
 };
 
 let totalServerOnline = null;
 
 function isAdmin(id) { return ADMIN_IDS.has(String(id)); }
+
+function hasBotAccess(chatId) {
+  if (isAdmin(chatId)) return true;
+  if (botPaused) return false;
+  const u = ensureUser(chatId);
+  if (u.banned) return false;
+  return u.subUntil && u.subUntil > Date.now();
+}
+
+function getDayPrice(u) {
+  const disc = u && u.activeDiscount ? u.activeDiscount : 0;
+  return Math.max(1, Math.round(DAY_PRICE * (100 - disc) / 100));
+}
 
 function ensureUser(chatId, from = {}) {
   const id = String(chatId);
@@ -45,10 +64,13 @@ function ensureUser(chatId, from = {}) {
       id,
       name: from.first_name || 'Игрок',
       username: from.username || null,
-      notify: true,      liveChat: false,
+      notify: true,
+      liveChat: false,
       banned: false,
       mcNick: null,
       statusMsgId: null,
+      subUntil: Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000,
+      activeDiscount: 0,
       prefs: { grinch: true, dragon: true, tree: true, chest: true, gold: true, meteor: true, other: true }
     });
   } else if (from.first_name) {
@@ -59,6 +81,7 @@ function ensureUser(chatId, from = {}) {
   return users.get(id);
 }
 ensureUser(CHAT_ID, { first_name: 'Admin' });
+
 function tgApi(method) {
   return 'https://' + 'api.telegram.org/bot' + BOT_TOKEN + '/' + method;
 }
@@ -100,10 +123,12 @@ async function deleteTgMsg(chatId, messageId) {
 
 function getMainMenuText(chatId) {
   const u = ensureUser(chatId);
-  const st = u.notify ? '🔔 Включены' : '🔕 Выключены';
-  const nick = u.mcNick ? `✅ *${u.mcNick}*` : '_не привязан_';
-  const anka = currentAnarchy > 0 ? `Анархия #${currentAnarchy}` : 'Хаб / Подключение';
-  return `🎮 *LONTIME EVENT MONITOR*\n───────────────\n📡 Сервер: ${TICK}${SERVER_IP}${TICK}\n📍 Локация: *${anka}*\n🔔 Уведомления: *${st}*\n👤 Ник: ${nick}\n───────────────\nВыбери действие ниже:`;
+  const subText = isAdmin(chatId)
+    ? '👑 Безлимит (Администратор)'
+    : (hasBotAccess(chatId)
+      ? `✅ Активна до ${new Date(u.subUntil).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })} МСК`
+      : '❌ Истекла (нажмите «💳 Подписка»)');
+  return `🤖 *Мониторинг ивентов Lontime*\n\n🌐 Локация: *Анархия #${currentAnarchy || '?'}*\n👤 Ник: *${u.mcNick || 'не привязан'}*\n💳 Подписка: *${subText}*`;
 }
 
 function getMenuButtons(chatId) {
@@ -111,12 +136,59 @@ function getMenuButtons(chatId) {
   const rows = [
     [{ text: u.notify ? '🔕 Выключить уведомления' : '🔔 Включить уведомления', callback_data: u.notify ? 'notify_off' : 'notify_on' }],
     [{ text: '📊 Онлайн серверов', callback_data: 'online_menu' }, { text: '🎯 Фильтр ивентов', callback_data: 'filter_menu' }],
-    [{ text: '🔗 Привязка аккаунта', callback_data: 'link_menu' }],
-        [{ text: u.liveChat ? '📺 Трансляция чата: ВКЛ 🟢' : '📺 Трансляция чата: ВЫКЛ 🔴', callback_data: 'toggle_live_chat' }],
-
+    [{ text: '🔗 Привязка аккаунта', callback_data: 'link_menu' }, { text: '💳 Подписка', callback_data: 'sub_menu' }],
+    [{ text: u.liveChat ? '📺 Трансляция чата: ВКЛ 🟢' : '📺 Трансляция чата: ВЫКЛ 🔴', callback_data: 'toggle_live_chat' }],
   ];
-  if (isAdmin(chatId)) rows.push([{ text: '👑 Админ-панель', callback_data: 'admin_panel' }]);
+  if (isAdmin(chatId)) rows.push([{ text: '⚙️ Админ-панель', callback_data: 'admin_menu' }]);
   return { reply_markup: { inline_keyboard: rows } };
+}
+
+function getOnlineText() {
+  const lines = Object.keys(anarchyStats).map(k => `• *${anarchyStats[k].name}*: ${anarchyStats[k].online}/${anarchyStats[k].max}`);
+  return `📊 *Онлайн серверов Lontime*\n\n${lines.join('\n') || 'Нет данных'}`;
+}
+
+function getFilterButtons(chatId) {
+  const u = ensureUser(chatId);
+  const labels = { grinch: 'Гринч', dragon: 'Дракон', tree: 'Древний', chest: 'Сундуки', gold: 'Лихорадка', meteor: 'Метеорит', other: 'Другое' };
+  const rows = Object.keys(labels).map(k => [{ text: `${u.prefs[k] ? '✅' : '❌'} ${labels[k]}`, callback_data: `flt_${k}` }]);
+  rows.push([{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]);
+  return { reply_markup: { inline_keyboard: rows } };
+}
+
+function getSubMenuText(chatId) {
+  const u = ensureUser(chatId);
+  const price = getDayPrice(u);
+  const discLine = u.activeDiscount ? `\n🎟 Активная скидка: *${u.activeDiscount}%*` : '';
+  return `💳 *Управление подпиской*\n\n🎁 Новым пользователям даётся *3 дня бесплатно*.\n💰 Текущая цена 1 дня: *$${price.toLocaleString('ru-RU')}*${discLine}\n\n*Как продлить:*\n1. Привяжите игровой ник в главном меню.\n2. Зайдите на *Анархию #1* и переведите сумму:\n\`/pay ${BOT_NICK} ${price}\`\n\nБот автоматически начислит дни сразу после перевода!`;
+}
+
+function getSubMenuButtons() {
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: '🎟 Ввести промокод', callback_data: 'enter_promo' }],
+        [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
+      ]
+    }
+  };
+}
+
+function getAdminMenuText() {
+  return `⚙️ *Админ-панель*\n\n👥 Пользователей: *${users.size}*\n🚦 Статус для игроков: *${botPaused ? '⛔ ОСТАНОВЛЕН' : '✅ РАБОТАЕТ'}*\n📢 Автореклама (/ad каждые 10 мин): *${adConfig.enabled ? 'ВКЛ' : 'ВЫКЛ'}*\n📝 Текст рекламы: \`${adConfig.text || 'не задан'}\``;
+}
+
+function getAdminMenuButtons() {
+  return {
+    reply_markup: {
+      inline_keyboard: [
+        [{ text: botPaused ? '▶️ Запустить бота для всех' : '⛔ Остановить бота для всех', callback_data: 'adm_toggle_pause' }],
+        [{ text: '🎁 Выдать подписку', callback_data: 'adm_give_sub' }, { text: '🎟 Создать промокод', callback_data: 'adm_make_promo' }],
+        [{ text: adConfig.enabled ? '🔇 Выключить /ad' : '📢 Включить /ad', callback_data: 'adm_toggle_ad' }, { text: '✏️ Текст /ad', callback_data: 'adm_set_ad' }],
+        [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
+      ]
+    }
+  };
 }
 
 async function sendStatusUpdate(chatId, state) {
@@ -215,172 +287,55 @@ async function initTelegramPolling() {
   } catch (e) {}
   pollTelegramUpdates();
 }
-async function pollTelegramUpdates() {
-  if (!BOT_TOKEN) return;
-  try {
-    const res = await fetch(tgApi('getUpdates') + '?offset=' + (lastUpdateId + 1) + '&timeout=20');
-    const data = await res.json();
-    if (data.ok && Array.isArray(data.result)) {
-      for (const u of data.result) {
-        lastUpdateId = u.update_id;
-        if (u.callback_query) {
-          const cb = u.callback_query;
-          const chat = cb.message ? String(cb.message.chat.id) : String(cb.from.id);
-          const user = ensureUser(chat, cb.from);
-          const ans = (t, alert = false) => fetch(tgApi('answerCallbackQuery'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ callback_query_id: cb.id, text: t, show_alert: alert }) }).catch(() => {});
-
-          if (user.banned && !isAdmin(chat)) { await ans('🚫 Вы заблокированы в боте.'); continue; }
-
-          if (cb.data === 'notify_on' || cb.data === 'notify_off') {
-            await ans(cb.data === 'notify_on' ? '🔔 Включено' : '🔕 Выключено');
-            await sendStatusUpdate(chat, cb.data === 'notify_on');
-                 } else if (cb.data === 'toggle_live_chat') {
-          user.liveChat = !user.liveChat;
-          await ans(user.liveChat ? '📺 Трансляция чата включена' : '📺 Трансляция чата выключена');
-          if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-          const id = await sendTg(getMainMenuText(chat), chat, getMenuButtons(chat));
-          if (id) user.statusMsgId = id;
- } else if (cb.data === 'online_menu' || cb.data === 'refresh_online') {
-            await refreshServerPing();
-            await ans(cb.data === 'refresh_online' ? '🔄 Онлайн обновлён!' : '📊 Онлайн серверов');
-            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-            const om = getOnlineMenuData();
-            const id = await sendTg(om.text, chat, om.extra);
-            if (id) user.statusMsgId = id;
-          } else if (cb.data.startsWith('anka_info_')) {
-            const info = anarchyStats[cb.data.replace('anka_info_', '')];
-            if (info) await ans(info.online !== null ? `${info.name}: сейчас играет ${info.online} из ${info.max} чел.` : `${info.name}: точный онлайн появится после захода бота в хаб.`, true);
-          } else if (cb.data === 'link_menu') {
-            userAction.delete(chat);
-            await ans('🔗 Привязка аккаунта');
-            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-            const lm = getLinkMenuData(chat);
-            const id = await sendTg(lm.text, chat, lm.extra);
-            if (id) user.statusMsgId = id;
-          } else if (cb.data === 'start_link_nick') {
-            userAction.set(chat, 'link_nick');
-            await ans('✍️ Введи свой ник');
-            await sendTg('✍️ Отправь свой *игровой ник* в чат (от 3 до 16 символов, латинские буквы, цифры или `_`), или напиши `отмена`:', chat);
-          } else if (cb.data === 'regen_link_code') {
-            const pending = pendingLinks.get(chat);
-            if (pending) {
-              pending.code = generateLinkCode();
-              pending.expiresAt = Date.now() + 10 * 60 * 1000;
-              await ans('🔄 Новый код создан');
-              if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-              const lm = getLinkMenuData(chat);
-              const id = await sendTg(lm.text, chat, lm.extra);
-              if (id) user.statusMsgId = id;
-            }
-          } else if (cb.data === 'unlink_nick') {
-            user.mcNick = null;
-            pendingLinks.delete(chat);
-            userAction.delete(chat);
-            await ans('❌ Аккаунт отвязан');
-            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-            const lm = getLinkMenuData(chat);
-            const id = await sendTg(lm.text, chat, lm.extra);
-            if (id) user.statusMsgId = id;
-          } else if (cb.data === 'filter_menu') {
-            await ans('🎯 Выбор ивентов');
-            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-            const fm = getFilterMenuData(chat);
-            const id = await sendTg(fm.text, chat, fm.extra);
-            if (id) user.statusMsgId = id;
-          } else if (cb.data.startsWith('toggle_ev_')) {
-            const key = cb.data.replace('toggle_ev_', '');
-            if (Object.prototype.hasOwnProperty.call(user.prefs, key)) {
-              user.prefs[key] = !user.prefs[key];
-              await ans(user.prefs[key] ? '✅ Включено' : '❌ Отключено');
-              if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-              const fm = getFilterMenuData(chat);
-              const id = await sendTg(fm.text, chat, fm.extra);
-              if (id) user.statusMsgId = id;
-            }
-          } else if (cb.data === 'admin_panel' && isAdmin(chat)) {
-            adminAction = null;
-            await ans('👑 Админ-панель');
-            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-            const p = getAdminPanelData();
-            const id = await sendTg(p.text, chat, p.extra);
-            if (id) user.statusMsgId = id;
-          } else if (cb.data === 'admin_users_list' && isAdmin(chat)) {
-            await ans('👥 Игроки бота');
-            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-            const ul = getAdminUsersListData();
-            const id = await sendTg(ul.text, chat, ul.extra);
-            if (id) user.statusMsgId = id;
-          } else if (cb.data === 'admin_broadcast' && isAdmin(chat)) {
-            adminAction = 'broadcast';
-            await ans('📢 Рассылка');
-            await sendTg('📢 Напиши *текст объявления*, которое нужно отправить всем пользователям бота (или напиши `отмена`):', chat);
-          } else if (cb.data.startsWith('toggle_ban_') && isAdmin(chat)) {
-            const targetUser = ensureUser(cb.data.replace('toggle_ban_', ''));
-            targetUser.banned = !targetUser.banned;
-            await ans(targetUser.banned ? '🚫 Забанен' : '✅ Разбанен');
-            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
-            const ul = getAdminUsersListData();
-            const id = await sendTg(ul.text, chat, ul.extra);
-            if (id) user.statusMsgId = id;
-          } else if (cb.data === 'ban_by_id' && isAdmin(chat)) {
-            adminAction = 'ban_id';
-            await ans('Введи ID');
-            await sendTg('✍️ Отправь числовой *ID пользователя* в чат, чтобы забанить или разбанить его:', chat);
-          } else if (cb.data === 'back_main') {
-            adminAction = null;
-            userAction.delete(chat);
-            await ans('Меню');
-            await sendStatusUpdate(chat, user.notify);
-          }
-        } else if (u.message && u.message.text) {
-          const chat = String(u.message.chat.id);
-          const txt = u.message.text.trim();
-          const user = ensureUser(chat, u.message.from);
-          if (user.banned && !isAdmin(chat)) continue;
-
-          if (txt.toLowerCase() === 'отмена') {
-            adminAction = null;
-            userAction.delete(chat);
-            await sendStatusUpdate(chat, user.notify);
-            continue;
-          }
-          if (isAdmin(chat) && adminAction === 'broadcast') {
-            adminAction = null;
-            for (const [id, usr] of users.entries()) {
-              if (!usr.banned) await sendTg(`📢 *ОБЪЯВЛЕНИЕ АДМИНИСТРАЦИИ*\n───────────────\n${txt}`, id);
-            }
-            await sendTg('✅ Рассылка завершена!', chat);
-            continue;
-          }
-          if (isAdmin(chat) && adminAction === 'ban_id') {
-            adminAction = null;
-            const target = ensureUser(txt);
-            target.banned = !target.banned;
-            await sendTg(`Пользователь ${TICK}${txt}${TICK}: ${target.banned ? '🚫 ЗАБАНЕН' : '✅ РАЗБАНЕН'}`, chat);
-            continue;
-          }
-          if (userAction.get(chat) === 'link_nick') {
-            if (/^[a-zA-Z0-9_]{3,16}$/.test(txt)) {
-              userAction.delete(chat);
-              const code = generateLinkCode();
-              pendingLinks.set(chat, { nick: txt, code, expiresAt: Date.now() + 10 * 60 * 1000 });
-              const lm = getLinkMenuData(chat);
-              await sendTg(lm.text, chat, lm.extra);
-            } else {
-              await sendTg('❌ Некорректный ник. Используй от 3 до 16 латинских букв, цифр или `_`:', chat);
-            }
-            continue;
-          }
-          if (txt === '/start' || txt.startsWith('/start ')) {
-            await sendStatusUpdate(chat, user.notify);
-          }
-
-        }
-      }
-    }
-  } catch (e) {}
-  setTimeout(pollTelegramUpdates, 1500);
+function getMainMenuText(chatId) {
+  const u = ensureUser(chatId);
+  const subText = isAdmin(chatId)
+    ? '👑 Безлимит (Администратор)'
+    : (hasBotAccess(chatId)
+      ? `✅ Активна до ${new Date(u.subUntil).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })} МСК`
+      : '❌ Истекла (нажмите «💳 Подписка»)');
+  return `🤖 *Мониторинг ивентов Lontime*\n\n🌐 Локация: *Анархия #${currentAnarchy || '?'}*\n👤 Ник: *${u.mcNick || 'не привязан'}*\n💳 Подписка: *${subText}*`;
 }
+
+function getMenuButtons(chatId) {
+  const u = ensureUser(chatId);
+  const rows = [
+    [{ text: u.notify ? '🔕 Выключить уведомления' : '🔔 Включить уведомления', callback_data: u.notify ? 'notify_off' : 'notify_on' }],
+    [{ text: '📊 Онлайн серверов', callback_data: 'online_menu' }, { text: '🎯 Фильтр ивентов', callback_data: 'filter_menu' }],
+    [{ text: '🔗 Привязка аккаунта', callback_data: 'link_menu' }, { text: '💳 Подписка', callback_data: 'sub_menu' }],
+    [{ text: u.liveChat ? '📺 Трансляция чата: ВКЛ 🟢' : '📺 Трансляция чата: ВЫКЛ 🔴', callback_data: 'toggle_live_chat' }],
+  ];
+  if (isAdmin(chatId)) rows.push([{ text: '⚙️ Админ-панель', callback_data: 'admin_menu' }]);
+  return rows;
+}
+
+function getSubMenuText(chatId) {
+  const u = ensureUser(chatId);
+  const price = getDayPrice(u);
+  const discLine = u.activeDiscount ? `\n🎟 Активная скидка: *${u.activeDiscount}%*` : '';
+  return `💳 *Управление подпиской*\n\n🎁 Новым пользователям даётся *3 дня бесплатно*.\n💰 Текущая цена 1 дня: *$${price.toLocaleString('ru-RU')}*${discLine}\n\n*Как продлить:*\n1. Привяжите игровой ник в главном меню.\n2. Зайдите на *Анархию #1* и переведите сумму:\n\`/pay ${BOT_NICK} ${price}\`\n\nБот автоматически начислит дни сразу после перевода!`;
+}
+
+function getSubMenuButtons() {
+  return [
+    [{ text: '🎟 Ввести промокод', callback_data: 'enter_promo' }],
+    [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
+  ];
+}
+
+function getAdminMenuText() {
+  return `⚙️ *Админ-панель*\n\n👥 Пользователей: *${users.size}*\n🚦 Статус для игроков: *${botPaused ? '⛔ ОСТАНОВЛЕН' : '✅ РАБОТАЕТ'}*\n📢 Автореклама (/ad каждые 10 мин): *${adConfig.enabled ? 'ВКЛ' : 'ВЫКЛ'}*\n📝 Текст рекламы: \`${adConfig.text || 'не задан'}\``;
+}
+
+function getAdminMenuButtons() {
+  return [
+    [{ text: botPaused ? '▶️ Запустить бота для всех' : '⛔ Остановить бота для всех', callback_data: 'adm_toggle_pause' }],
+    [{ text: '🎁 Выдать подписку', callback_data: 'adm_give_sub' }, { text: '🎟 Создать промокод', callback_data: 'adm_make_promo' }],
+    [{ text: adConfig.enabled ? '🔇 Выключить /ad' : '📢 Включить /ad', callback_data: 'adm_toggle_ad' }, { text: '✏️ Текст /ad', callback_data: 'adm_set_ad' }],
+    [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
+  ];
+}
+
 async function refreshServerPing() {
   try {
     const res = await bedrock.ping({ host: SERVER_IP, port: SERVER_PORT });
