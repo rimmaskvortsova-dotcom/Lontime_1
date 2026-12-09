@@ -781,7 +781,11 @@ function sendMcCommand(cmd) {
   try {
     activeClient.write('command_request', {
       command: fullCmd,
-      origin: { type: 0, uuid: '', request_id: '' },
+      origin: {
+        type: 'player',
+        uuid: '00000000-0000-0000-0000-000000000000',
+        request_id: ''
+      },
       internal: false,
       version: 66
     });
@@ -790,6 +794,7 @@ function sendMcCommand(cmd) {
   }
   return true;
 }
+
 
 
 setInterval(() => {
