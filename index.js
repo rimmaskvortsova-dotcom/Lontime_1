@@ -4,8 +4,8 @@ const bedrock = require('bedrock-protocol');
 const PORT = process.env.PORT || 10000;
 http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(PORT, '0.0.0.0');
 
-const BOT_TOKEN = (process.env.BOT_TOKEN || 'ВСТАВЬ_СЮДА_ТОКЕН_БОТА').trim();
-const CHAT_ID = String(process.env.CHAT_ID || 'ВСТАВЬ_СЮДА_СВОЙ_ID').trim();
+const BOT_TOKEN = (process.env.BOT_TOKEN || '9296557316:AAFQBYu8p9jidL55FpUjXaLtzjTyYGNz7kw').trim();
+const CHAT_ID = String(process.env.CHAT_ID || '7144728489').trim();
 const ADMIN_IDS = new Set([CHAT_ID]);
 
 const SERVER_IP = 'play.Lontime.fun';
