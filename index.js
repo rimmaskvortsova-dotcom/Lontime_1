@@ -580,8 +580,16 @@ function scheduleRestart() {
 function startBot() {
   if (activeClient) return;
   console.log('Подключаюсь к ' + SERVER_IP + ':' + SERVER_PORT + '...');
-  const client = bedrock.createClient({ host: SERVER_IP, port: SERVER_PORT, username: BOT_NICK, offline: true });
+    const client = bedrock.createClient({ host: SERVER_IP, port: SERVER_PORT, username: BOT_NICK, offline: true, connectTimeout: 25000 });
   activeClient = client;
+
+  const hangTimer = setTimeout(() => {
+    if (currentAnarchy === 0) {
+      console.log('Таймаут входа в хаб, перезапуск...');
+      scheduleRestart();
+    }
+  }, 30000);
+  client.once('spawn', () => clearTimeout(hangTimer));
 
   client.on('spawn', () => console.log('Бот зашёл на сервер!'));
 
