@@ -592,8 +592,13 @@ function startBot() {
   });
 
   client.on('kick', (r) => { console.log('Кик:', JSON.stringify(r)); scheduleRestart(); });
-  client.on('error', (e) => { console.log('Ошибка:', e.message); scheduleRestart(); });
+  client.on('error', (e) => { console.log('Ошибка:', e.message); scheduleRestart(); });  client.on('close', () => { console.log('Соединение закрыто'); scheduleRestart(); });
+
 }
+process.on('uncaughtException', (err) => {
+  console.log('Глобальная ошибка:', err.message);
+  scheduleRestart();
+});
 
 
 refreshServerPing();
