@@ -557,7 +557,7 @@ function scheduleRestart() {
 function startBot() {
   if (activeClient) return;
   console.log('Подключаюсь к ' + SERVER_IP + ':' + SERVER_PORT + '...');
-  const client = bedrock.createClient({ host: SERVER_IP, port: SERVER_PORT, username: BOT_NAME, offline: true });
+  const client = bedrock.createClient({ host: SERVER_IP, port: SERVER_PORT, username: BOT_NICK, offline: true });
   activeClient = client;
 
   client.on('spawn', () => console.log('Бот зашёл на сервер!'));
