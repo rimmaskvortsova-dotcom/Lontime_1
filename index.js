@@ -604,14 +604,15 @@ function normalizeEventTitle(raw) {
 
 function formatActiveCard(anarchyNum, title, coords) {
   const icon = getEventIcon(title.toLowerCase());
-  const anka = anarchyNum > 0 ? `Анархия #${anarchyNum}` : 'Сервер';
-  const loc = coords ? `\n📍 Координаты: \`${coords}\`` : '';
-  return `🔥 ━━━━━━━━━━ ✦ ИВЕНТ НАЧАЛСЯ ✦ ━━━━━━━━━━\n${icon} *${title}*\n🌐 ${anka}${loc}`;
+  const num = anarchyNum > 0 ? anarchyNum : 1;
+  const loc = coords ? `\n📍 Координаты:\n\`${coords}\`\n` : '';
+  return `🔔 ──── ✦ ИВЕНТ НА ${num} АНАРХИИ ✦ ────\n\n${icon} *${title.toUpperCase()}* ${icon}\n────────────────────\n${loc}\n✨ ИВЕНТ АКТИВЕН!`;
 }
 
 function formatEndedCard(anarchyNum, title) {
-  const anka = anarchyNum > 0 ? `Анархия #${anarchyNum}` : 'Сервер';
-  return `🏁 ━━━━━━━━━━ ✦ ИВЕНТ ЗАВЕРШЁН ✦ ━━━━━━━━━━\n✖️ *${title}* (${anka})`;
+  const icon = getEventIcon(title.toLowerCase());
+  const num = anarchyNum > 0 ? anarchyNum : 1;
+  return `🏁 ──── ✦ ИВЕНТ ЗАВЕРШЁН ✦ ────\n\n${icon} *${title.toUpperCase()}* ${icon}\n────────────────────\n\n🌐 Анархия #${num}`;
 }
 
 function broadcastEvent(text, filterKey) {
@@ -705,7 +706,11 @@ function checkAndNotify(rawMsg) {
     if (scheduledAlerts.has(alertId)) return;
     scheduledAlerts.add(alertId);
     setTimeout(() => scheduledAlerts.delete(alertId), 180000);
-    broadcastEvent(`⏳ *Скоро ивент* (через ${delay.label})\n🌐 Анархия #${currentAnarchy || '?'}\n📢 ${cleanMsg}`, detectFilterKey(lower));
+        const icon = getEventIcon(lower);
+    const shortName = normalizeEventTitle(cleanMsg).replace(/^Через\s+\d+\s+минут[уы]?\s+появится\s+/i, '').trim();
+    const warnText = `🔔 ──── ✦ ВНИМАНИЕ ✦ ────\n\n${icon} Через *${delay.label}* появится\n💚 *${shortName.toUpperCase()}!*\n\n⚡ Готовьтесь к началу ивента!`;
+    broadcastEvent(warnText, detectFilterKey(lower));
+
     return;
   }
 
