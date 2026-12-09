@@ -557,25 +557,44 @@ function scheduleRestart() {
 function startBot() {
   if (activeClient) return;
   console.log('Подключаюсь к ' + SERVER_IP + ':' + SERVER_PORT + '...');
-  const client = bedrock.createClient({ host: SERVER_IP, port: SERVER_PORT, username: BOT_NICK, offline: true });
+  const client = bedrock.createClient({ host: SERVER_IP, port: SERVER_PORT, username: BOT_NAME, offline: true });
   activeClient = client;
-  let attempts = 0;
 
   client.on('spawn', () => console.log('Бот зашёл на сервер!'));
+
   client.on('modal_form_request', (p) => {
-    console.log('ФОРМА ХАБА:', p.data);
+    console.log('ФОРМА:', p.data);
     parseAnarchyOnlineFromForm(p.data);
-    if (++attempts <= 5) {
+    const dataStr = String(p.data || '');
+    if (dataStr.includes('ВЫБОР СЕРВЕРА') || dataStr.includes('Анархия #1')) {
       setTimeout(() => {
-        client.write('modal_form_response', { form_id: p.form_id, has_response_data: true, data: '0' });
-      }, 1000);
+        try {
+          client.write('modal_form_response', {
+            form_id: p.form_id,
+            has_response_data: true,
+            data: '0\n',
+            has_cancel_reason: false
+          });
+          currentAnarchy = 1;
+          console.log('Отправлен выбор: Анархия #1');
+        } catch (err) {
+          console.log('Ошибка ответа на форму:', err.message);
+        }
+      }, 1200);
     }
   });
 
-  client.on('text', (p) => checkAndNotify(p.message, 'ЧАТ'));
+  client.on('text', (p) => {
+    if (p && p.message) {
+      console.log(`[ЧАТ АНК-${currentAnarchy}]:`, p.message);
+      checkAndNotify(p.message);
+    }
+  });
+
   client.on('kick', (r) => { console.log('Кик:', JSON.stringify(r)); scheduleRestart(); });
   client.on('error', (e) => { console.log('Ошибка:', e.message); scheduleRestart(); });
 }
+
 
 refreshServerPing();
 setInterval(refreshServerPing, 60000);
