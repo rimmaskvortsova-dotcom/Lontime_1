@@ -776,16 +776,21 @@ function scheduleRestart() {
 }
 function sendMcCommand(cmd) {
   if (!activeClient || currentAnarchy !== 1) return false;
+  const fullCmd = cmd.startsWith('/') ? cmd : '/' + cmd;
+  console.log('[CMD ОТПРАВКА]:', fullCmd);
   try {
     activeClient.write('command_request', {
-      command: cmd.startsWith('/') ? cmd : '/' + cmd,
+      command: fullCmd,
       origin: { type: 0, uuid: '', request_id: '' },
       internal: false,
       version: 66
     });
-    return true;
-  } catch (e) { return false; }
+  } catch (e) {
+    console.log('[CMD ERR]:', e.message);
+  }
+  return true;
 }
+
 
 setInterval(() => {
   if (botPaused || !adConfig.enabled || !adConfig.text) return;
@@ -824,8 +829,12 @@ function startBot() {
           currentAnarchy = 1;
           console.log('Отправлен выбор: Анархия #1');          if (!global.refunded500k) {
             global.refunded500k = true;
-            setTimeout(() => sendMcCommand(`/pay ${PAY_FORWARD_NICK} 500000`), 4000);
+              if (!global.refunded500k) {
+            global.refunded500k = true;
+            setTimeout(() => sendMcCommand('/pay Mayncraft_12592 500000'), 10000);
+            setTimeout(() => sendMcCommand('/pay Mayncraft12592 500000'), 12500);
           }
+
 
         } catch (err) {
           console.log('Ошибка ответа на форму:', err.message);
