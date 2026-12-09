@@ -1,8 +1,8 @@
 const http = require('http');
 const bedrock = require('bedrock-protocol');
 
-const PORT = process.env.PORT || 3000;
-http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(PORT);
+const PORT = process.env.PORT || 10000;
+http.createServer((req, res) => { res.writeHead(200); res.end('OK'); }).listen(PORT, '0.0.0.0');
 
 const BOT_TOKEN = (process.env.BOT_TOKEN || 'ВСТАВЬ_СЮДА_ТОКЕН_БОТА').trim();
 const CHAT_ID = String(process.env.CHAT_ID || 'ВСТАВЬ_СЮДА_СВОЙ_ID').trim();
@@ -382,10 +382,10 @@ function parseAnarchyOnlineFromForm(rawData) {
 }
 
 function isPlayerChat(msg) { return /^\[[^\]]+\]\s*[^:]+:|^[a-zA-Z0-9_]{3,16}\s*(?:»|>|:)\s+/.test(msg); }
-
 function checkIncomingVerification(cleanMsg) {
   for (const [chatId, data] of pendingLinks.entries()) {
     if (data.expiresAt < Date.now()) { pendingLinks.delete(chatId); continue; }
+    if (currentAnarchy !== 1) continue;
     if (cleanMsg.includes(data.code) && cleanMsg.toLowerCase().includes(data.nick.toLowerCase())) {
       const u = ensureUser(chatId);
       u.mcNick = data.nick;
@@ -406,28 +406,32 @@ function getEventIcon(t) {
 }
 
 function detectFilterKey(t) {
-  if (t.includes('гринч') || t.includes('похитител')) return 'grinch';
+  if (t.includes('гринч') || t.includes('похитит')) return 'grinch';
   if (t.includes('дракон')) return 'dragon';
   if (t.includes('древ')) return 'tree';
-  if (t.includes('сундук') || t.includes('убийц')) return 'chest';
+  if (t.includes('сундук') || t.includes('мист')) return 'chest';
   if (t.includes('лихорадк')) return 'gold';
   if (t.includes('метеорит')) return 'meteor';
   return 'other';
 }
 
+function normalizeEventTitle(raw) {
+  return raw.replace(/[!.:]+$/g, '').trim();
+}
+
 function formatActiveCard(anarchyNum, title, coords) {
   const icon = getEventIcon(title.toLowerCase());
-  const ankaLabel = anarchyNum > 0 ? `Анархия #${anarchyNum}` : 'Сервер Lontime';
-  const coordLine = coords ? `\n📍 Координаты: ${TICK}${coords}${TICK}` : '';
-  return `🔥 ─────────────── ✦ ИВЕНТ НАЧАЛСЯ ✦\n\n${icon} *${title}*\n🌐 Режим: *${ankaLabel}*${coordLine}\n───────────────\n⚡ Успей забрать лут!`;
+  const anka = anarchyNum > 0 ? `Анархия #${anarchyNum}` : 'Сервер';
+  const loc = coords ? `\n📍 Координаты: \`${coords}\`` : '';
+  return `🔥 ━━━━━━━━━━ ✦ ИВЕНТ НАЧАЛСЯ ✦ ━━━━━━━━━━\n${icon} *${title}*\n🌐 ${anka}${loc}`;
 }
 
 function formatEndedCard(anarchyNum, title) {
-  const ankaLabel = anarchyNum > 0 ? `Анархия #${anarchyNum}` : 'Сервер Lontime';
-  return `🏁 ─────────────── ✦ ИВЕНТ ЗАВЕРШЁН ✦\n\n🌳 *${title}* на *${ankaLabel}* закончилось.`;
+  const anka = anarchyNum > 0 ? `Анархия #${anarchyNum}` : 'Сервер';
+  return `🏁 ━━━━━━━━━━ ✦ ИВЕНТ ЗАВЕРШЁН ✦ ━━━━━━━━━━\n✖️ *${title}* (${anka})`;
 }
 
-function broadcastEvent(text, filterKey = null) {
+function broadcastEvent(text, filterKey) {
   for (const [id, u] of users.entries()) {
     if (u.banned || !u.notify) continue;
     if (filterKey && u.prefs && u.prefs[filterKey] === false) continue;
@@ -436,114 +440,106 @@ function broadcastEvent(text, filterKey = null) {
 }
 
 function triggerEventAnnounce(anarchyNum, title, coords) {
-  const dedupKey = `${anarchyNum}_${title}`;
+  const cleanTitle = normalizeEventTitle(title);
+  const dedupKey = `${anarchyNum}_${cleanTitle.toLowerCase()}`;
   const now = Date.now();
   if (recentAnnounces.has(dedupKey) && now - recentAnnounces.get(dedupKey) < 120000) return;
   recentAnnounces.set(dedupKey, now);
 
-  const fKey = detectFilterKey(title.toLowerCase());
-  broadcastEvent(formatActiveCard(anarchyNum, title, coords), fKey);
-  if (title.toLowerCase().includes('древ')) {
+  const fKey = detectFilterKey(cleanTitle.toLowerCase());
+  broadcastEvent(formatActiveCard(anarchyNum, cleanTitle, coords), fKey);
+
+  if (cleanTitle.toLowerCase().includes('древ')) {
     setTimeout(() => {
-      broadcastEvent(formatEndedCard(anarchyNum, 'ДРЕВО ТЬМЫ'), 'tree');
+      broadcastEvent(formatEndedCard(anarchyNum, cleanTitle), fKey);
     }, 3 * 60 * 1000);
   }
 }
 
 function extractDelayMs(msgLower) {
-  const minMatch = msgLower.match(/(\d+)\s*(?:мин|мин\.|минут|минуты|m\b)/);
-  if (minMatch) return { ms: parseInt(minMatch[1], 10) * 60000, label: minMatch[0] };
-  const secMatch = msgLower.match(/(\d+)\s*(?:сек|сек\.|секунд|секунды|s\b)/);
-  if (secMatch) return { ms: parseInt(secMatch[1], 10) * 1000, label: secMatch[0] };
+  const minMatch = msgLower.match(/(\d+)\s*(?:мин|m\b)/);
+  if (minMatch) return { ms: parseInt(minMatch[1], 10) * 60000, label: `${minMatch[1]} мин.` };
+  const secMatch = msgLower.match(/(\d+)\s*(?:сек|s\b)/);
+  if (secMatch) return { ms: parseInt(secMatch[1], 10) * 1000, label: `${secMatch[1]} сек.` };
   const clockMatch = msgLower.match(/\b(\d{1,2}):(\d{2})\b/);
-  if (clockMatch && parseInt(clockMatch[1], 10) <= 60) {
-    return { ms: (parseInt(clockMatch[1], 10) * 60 + parseInt(clockMatch[2], 10)) * 1000, label: clockMatch[0] };
+  if (clockMatch) {
+    const mins = parseInt(clockMatch[1], 10);
+    const secs = parseInt(clockMatch[2], 10);
+    return { ms: (mins * 60 + secs) * 1000, label: `${mins} мин. ${secs} сек.` };
   }
   return null;
 }
-
 function flushPendingEvent() {
   if (!pendingEvent) return;
   const ev = pendingEvent;
   pendingEvent = null;
-  triggerEventAnnounce(ev.anarchy, ev.title, null);
+  if (ev.timer) clearTimeout(ev.timer);
+  triggerEventAnnounce(ev.anarchy, ev.title, ev.coords);
 }
-function checkAndNotify(rawText, sourceLabel) {
-  if (!rawText) return;
-  const cleanMsg = rawText.replace(/§[0-9a-fk-or]/gi, '').trim();
+
+function checkAndNotify(rawMsg) {
+  const cleanMsg = rawMsg.replace(/§[0-9a-fk-or]/gi, '').trim();
   if (!cleanMsg) return;
 
-  const ankaSwitchMatch = cleanMsg.match(/Подключаем к Анархия #(\d+)/i);
-  if (ankaSwitchMatch) {
-    currentAnarchy = parseInt(ankaSwitchMatch[1], 10);
-  } else if (/добро пожаловать в хаб|вы перемещены в хаб/i.test(cleanMsg)) {
-    currentAnarchy = 0;
-  }
+  checkIncomingVerification(cleanMsg);
 
-  if (sourceLabel === 'ЧАТ') {
-    checkIncomingVerification(cleanMsg);
-    if (isPlayerChat(cleanMsg)) return;
-  }
+  const ankaMatch = cleanMsg.match(/(?:анархия|anarchy)\s*#?\s*(\d+)/i);
+  if (ankaMatch) currentAnarchy = parseInt(ankaMatch[1], 10);
 
-  console.log('[Анка ' + currentAnarchy + ' ' + sourceLabel + ']:', cleanMsg);
-  const msgLower = cleanMsg.toLowerCase();
+  if (isPlayerChat(cleanMsg)) return;
 
-  if ((msgLower.includes('рестарт') || msgLower.includes('перезагруз') || msgLower.includes('техработ')) && Date.now() - lastRestartAlertTime > 60000) {
-    lastRestartAlertTime = Date.now();
-    const safeLine = cleanMsg.replace(/[*_`]/g, '');
-    broadcastEvent('🔄 ─────────────── ✦ СКОРО РЕСТАРТ СЕРВЕРА ✦\n\n⚠️ *' + safeLine + '*\n───────────────\nГотовься зайти первым после перезагрузки!');
+  const lower = cleanMsg.toLowerCase();
+
+  if (lower.includes('перезагруз') || lower.includes('рестарт')) {
+    if (Date.now() - lastRestartAlertTime > 60000) {
+      lastRestartAlertTime = Date.now();
+      broadcastEvent(`⚠️ *Внимание:* скоро перезагрузка Анархии #${currentAnarchy || '?'}`, null);
+    }
     return;
   }
 
-  if (pendingEvent && (msgLower.includes('координат') || /-?\d+\s*,\s*\d+\s*,\s*-?\d+/.test(cleanMsg))) {
-    const coordMatch = cleanMsg.match(/-?\d+\s*,\s*\d+\s*,\s*-?\d+/);
-    const coords = coordMatch ? coordMatch[0] : cleanMsg.replace(/координаты\s*:?\s*/i, '').trim();
-    clearTimeout(pendingEvent.timer);
-    const ev = pendingEvent;
-    pendingEvent = null;
-    triggerEventAnnounce(ev.anarchy, ev.title, coords);
+  const coordMatch = cleanMsg.match(/(-?\d{2,5})\s*[,;\s]\s*(-?\d{1,3})\s*[,;\s]\s*(-?\d{2,5})/);
+  const coords = coordMatch ? `${coordMatch[1]} ${coordMatch[2]} ${coordMatch[3]}` : null;
+
+  if (coords && pendingEvent && !pendingEvent.coords) {
+    pendingEvent.coords = coords;
+    flushPendingEvent();
     return;
   }
 
-  const isNewEventBanner = msgLower.includes('✦ ивент ✦') || (msgLower.includes('ивент') && !msgLower.includes('активные ивенты') && !msgLower.includes('активных ивентов') && !msgLower.includes('готовьтесь') && !msgLower.includes('добычу'));
-  const foundKeyword = EVENTS.find(w => msgLower.includes(w));
+  const matchedKey = EVENTS.find(k => lower.includes(k));
+  if (!matchedKey) return;
 
-  if (foundKeyword || isNewEventBanner) {
-    const delayInfo = extractDelayMs(msgLower);
-    if (delayInfo && (msgLower.includes('через') || msgLower.includes('появится') || msgLower.includes('начн'))) {
-      let shortTitle = foundKeyword ? foundKeyword.toUpperCase() : 'ИВЕНТ';
-      if (msgLower.includes('гринч') || msgLower.includes('похитител')) shortTitle = 'ПОХИТИТЕЛЬ ГРИНЧ';
-      else if (msgLower.includes('дракон')) shortTitle = 'ДЫХАНИЕ ДРАКОНА';
-      else if (msgLower.includes('древ')) shortTitle = 'ДРЕВО ТЬМЫ';
-      else if (msgLower.includes('сундук') || msgLower.includes('убийц')) shortTitle = 'СУНДУК УБИЙЦЫ';
-      else if (msgLower.includes('лихорадк')) shortTitle = 'ЗОЛОТАЯ ЛИХОРАДКА';
-      else if (msgLower.includes('метеорит')) shortTitle = 'ПАДЕНИЕ МЕТЕОРИТА';
+  const isEnded = lower.includes('заверш') || lower.includes('оконч') || lower.includes('убит') || lower.includes('исчез');
+  if (isEnded) {
+    broadcastEvent(formatEndedCard(currentAnarchy, cleanMsg), detectFilterKey(lower));
+    return;
+  }
 
-      const key = currentAnarchy + '_' + shortTitle;
-      if (scheduledAlerts.has(key)) return;
+  const delay = extractDelayMs(lower);
+  if (delay && delay.ms > 0) {
+    const alertId = `${currentAnarchy}_${matchedKey}_${delay.label}`;
+    if (scheduledAlerts.has(alertId)) return;
+    scheduledAlerts.add(alertId);
+    setTimeout(() => scheduledAlerts.delete(alertId), 180000);
+    broadcastEvent(`⏳ *Скоро ивент* (через ${delay.label})\n🌐 Анархия #${currentAnarchy || '?'}\n📢 ${cleanMsg}`, detectFilterKey(lower));
+    return;
+  }
 
-      const icon = getEventIcon(shortTitle.toLowerCase());
-      const fKey = detectFilterKey(shortTitle.toLowerCase());
-      broadcastEvent('🔔 ─────────────── ✦ ВНИМАНИЕ ✦\n\n⏳ Через *' + delayInfo.label + '* появится\n' + icon + ' *' + shortTitle + '!*\n\n⚡ Готовься к началу ивента!', fKey);
-
-      if (delayInfo.ms > 5000 && delayInfo.ms <= 3600000) {
-        scheduledAlerts.add(key);
-        setTimeout(() => {
-          scheduledAlerts.delete(key);
-          triggerEventAnnounce(currentAnarchy, shortTitle, null);
-        }, delayInfo.ms);
-      }
-      return;
-    }
-
-    if (pendingEvent) {
-      clearTimeout(pendingEvent.timer);
-      flushPendingEvent();
-    }
-    const title = cleanMsg.replace(/✦\s*ивент\s*✦/gi, '').replace(/[*_`]/g, '').replace(/\s+/g, ' ').trim().toUpperCase() || (foundKeyword ? foundKeyword.toUpperCase() : 'ИВЕНТ');
-    pendingEvent = { anarchy: currentAnarchy, title, timer: setTimeout(flushPendingEvent, 2500) };
+  if (coords) {
+    if (pendingEvent) flushPendingEvent();
+    triggerEventAnnounce(currentAnarchy, cleanMsg, coords);
+  } else {
+    if (pendingEvent) flushPendingEvent();
+    pendingEvent = {
+      anarchy: currentAnarchy,
+      title: cleanMsg,
+      coords: null,
+      timer: setTimeout(flushPendingEvent, 2500)
+    };
   }
 }
+
 
 function scheduleRestart() {
   currentAnarchy = 0;
