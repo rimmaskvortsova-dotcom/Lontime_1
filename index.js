@@ -417,7 +417,7 @@ async function pollTelegramUpdates() {
             await ans('');
             adminAction = 'set_ad';
             await sendTg('✏️ Отправьте текст рекламы для команды `/ad`:', chat);
-          }          } else if (cb.data === 'adm_users' && isAdmin(chat)) {
+          } else if (cb.data === 'adm_users' && isAdmin(chat)) {
             await ans('');
             const list = Array.from(users.values()).map((x, i) => {
               const st = x.banned ? '🚫 БАН' : (hasBotAccess(x.id) ? '✅' : '⏳');
