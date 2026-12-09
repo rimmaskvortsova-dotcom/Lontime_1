@@ -111,7 +111,7 @@ function getMenuButtons(chatId) {
   const rows = [
     [{ text: u.notify ? '🔕 Выключить уведомления' : '🔔 Включить уведомления', callback_data: u.notify ? 'notify_off' : 'notify_on' }],
     [{ text: '📊 Онлайн серверов', callback_data: 'online_menu' }, { text: '🎯 Фильтр ивентов', callback_data: 'filter_menu' }],
-    [{ text: '🔗 Привязка аккаунта', callback_data: 'link_menu' }]
+    [{ text: '🔗 Привязка аккаунта', callback_data: 'link_menu' }],
         [{ text: u.liveChat ? '📺 Трансляция чата: ВКЛ 🟢' : '📺 Трансляция чата: ВЫКЛ 🔴', callback_data: 'toggle_live_chat' }],
 
   ];
@@ -371,7 +371,10 @@ async function pollTelegramUpdates() {
             }
             continue;
           }
-          await sendStatusUpdate(chat, user.notify);
+          if (txt === '/start' || txt.startsWith('/start ')) {
+            await sendStatusUpdate(chat, user.notify);
+          }
+
         }
       }
     }
