@@ -195,7 +195,8 @@ function getAdminMenuButtons() {
   return {
     reply_markup: {
       inline_keyboard: [
-        [{ text: botPaused ? '▶️ Запустить бота для всех' : '⛔ Остановить бота для всех', callback_data: 'adm_toggle_pause' }],
+        [{ text: botPaused ? '▶️ Запустить бота для всех' : '⛔ Остановить бота для всех', callback_data: 'adm_toggle_pause' }],        [{ text: '👥 Пользователи', callback_data: 'adm_users' }, { text: '🔨 Бан / Разбан', callback_data: 'adm_ban' }],
+
         [{ text: '🎁 Выдать подписку', callback_data: 'adm_give_sub' }, { text: '🎟 Создать промокод', callback_data: 'adm_make_promo' }],
         [{ text: adConfig.enabled ? '🔇 Выключить /ad' : '📢 Включить /ad', callback_data: 'adm_toggle_ad' }, { text: '✏️ Текст /ad', callback_data: 'adm_set_ad' }],
         [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
@@ -416,7 +417,21 @@ async function pollTelegramUpdates() {
             await ans('');
             adminAction = 'set_ad';
             await sendTg('✏️ Отправьте текст рекламы для команды `/ad`:', chat);
-          }
+          }          } else if (cb.data === 'adm_users' && isAdmin(chat)) {
+            await ans('');
+            const list = Array.from(users.values()).map((x, i) => {
+              const st = x.banned ? '🚫 БАН' : (hasBotAccess(x.id) ? '✅' : '⏳');
+              return `${i + 1}. ${st} *${x.name}* (\`${x.id}\`) — ник: *${x.mcNick || 'нет'}*`;
+            });
+            const msg = `👥 *Пользователи бота (${users.size}):*\n\n${list.join('\n') || 'Пока пусто'}`;
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg(msg, chat, { reply_markup: { inline_keyboard: [[{ text: '🔙 В админку', callback_data: 'admin_menu' }]] } });
+            if (id) user.statusMsgId = id;
+          } else if (cb.data === 'adm_ban' && isAdmin(chat)) {
+            await ans('');
+            adminAction = 'ban_user';
+            await sendTg('🔨 Отправьте *ID пользователя* (или игровой ник), чтобы выдать или снять бан:', chat);
+
           continue;
         }
         if (u.message && u.message.text) {
@@ -466,7 +481,24 @@ async function pollTelegramUpdates() {
               adConfig.text = txt.replace(/^\/ad\s+/i, '');
               await sendTg(`✅ Текст авторекламы сохранён:\n\`/ad ${adConfig.text}\``, chat);
               continue;
+            }            if (act === 'ban_user') {
+              let targetUser = users.get(txt);
+              if (!targetUser) {
+                for (const item of users.values()) {
+                  if (item.mcNick && item.mcNick.toLowerCase() === txt.toLowerCase()) { targetUser = item; break; }
+                }
+              }
+              if (!targetUser) {
+                await sendTg('❌ Пользователь с таким ID или ником не найден.', chat);
+              } else if (isAdmin(targetUser.id)) {
+                await sendTg('❌ Нельзя заблокировать администратора.', chat);
+              } else {
+                targetUser.banned = !targetUser.banned;
+                await sendTg(targetUser.banned ? `🚫 Пользователь *${targetUser.name}* (\`${targetUser.id}\`) заблокирован.` : `✅ С пользователя *${targetUser.name}* (\`${targetUser.id}\`) снят бан.`, chat);
+              }
+              continue;
             }
+
           }
 
           if (user.awaitingPromo) {
