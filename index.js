@@ -150,11 +150,22 @@ function getOnlineText() {
 
 function getFilterButtons(chatId) {
   const u = ensureUser(chatId);
-  const labels = { grinch: 'Гринч', dragon: 'Дракон', tree: 'Древний', chest: 'Сундуки', gold: 'Лихорадка', meteor: 'Метеорит', other: 'Другое' };
-  const rows = Object.keys(labels).map(k => [{ text: `${u.prefs[k] ? '✅' : '❌'} ${labels[k]}`, callback_data: `flt_${k}` }]);
-  rows.push([{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]);
+  const items = [
+    ['grinch', '🎅 Похититель Гринч'],
+    ['dragon', '🐉 Дракон'],
+    ['tree', '🌳 Древо Тьмы'],
+    ['chest', '💀 Сундуки'],
+    ['gold', '💰 Золотая Лихорадка'],
+    ['meteor', '☄️ Метеорит'],
+    ['other', '✨ Прочие ивенты']
+  ];
+  const rows = items.map(([k, label]) => [
+    { text: `${u.prefs[k] ? '✅' : '❌'} ${label}`, callback_data: `flt_${k}` }
+  ]);
+  rows.push([{ text: '🔙 В меню', callback_data: 'main_menu' }]);
   return { reply_markup: { inline_keyboard: rows } };
 }
+
 
 function getSubMenuText(chatId) {
   const u = ensureUser(chatId);
