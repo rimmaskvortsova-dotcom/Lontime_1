@@ -167,12 +167,14 @@ function getSubMenuButtons() {
   return {
     reply_markup: {
       inline_keyboard: [
+        [{ text: 'ℹ️ Информация о подписке', callback_data: 'sub_info' }],
         [{ text: '🎟 Ввести промокод', callback_data: 'enter_promo' }],
         [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
       ]
     }
   };
 }
+
 
 function getAdminMenuText() {
   return `⚙️ *Админ-панель*\n\n👥 Пользователей: *${users.size}*\n🚦 Статус для игроков: *${botPaused ? '⛔ ОСТАНОВЛЕН' : '✅ РАБОТАЕТ'}*\n📢 Автореклама (/ad каждые 10 мин): *${adConfig.enabled ? 'ВКЛ' : 'ВЫКЛ'}*\n📝 Текст рекламы: \`${adConfig.text || 'не задан'}\``;
@@ -287,53 +289,209 @@ async function initTelegramPolling() {
   } catch (e) {}
   pollTelegramUpdates();
 }
-function getMainMenuText(chatId) {
-  const u = ensureUser(chatId);
-  const subText = isAdmin(chatId)
-    ? '👑 Безлимит (Администратор)'
-    : (hasBotAccess(chatId)
-      ? `✅ Активна до ${new Date(u.subUntil).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })} МСК`
-      : '❌ Истекла (нажмите «💳 Подписка»)');
-  return `🤖 *Мониторинг ивентов Lontime*\n\n🌐 Локация: *Анархия #${currentAnarchy || '?'}*\n👤 Ник: *${u.mcNick || 'не привязан'}*\n💳 Подписка: *${subText}*`;
-}
+async function pollTelegramUpdates() {
+  if (!BOT_TOKEN) return;
+  while (true) {
+    try {
+      const res = await fetch(`${tgApi('getUpdates')}?offset=${lastUpdateId + 1}&timeout=25`);
+      const data = await res.json();
+      if (!data.ok || !Array.isArray(data.result)) { await new Promise(r => setTimeout(r, 2000)); continue; }
 
-function getMenuButtons(chatId) {
-  const u = ensureUser(chatId);
-  const rows = [
-    [{ text: u.notify ? '🔕 Выключить уведомления' : '🔔 Включить уведомления', callback_data: u.notify ? 'notify_off' : 'notify_on' }],
-    [{ text: '📊 Онлайн серверов', callback_data: 'online_menu' }, { text: '🎯 Фильтр ивентов', callback_data: 'filter_menu' }],
-    [{ text: '🔗 Привязка аккаунта', callback_data: 'link_menu' }, { text: '💳 Подписка', callback_data: 'sub_menu' }],
-    [{ text: u.liveChat ? '📺 Трансляция чата: ВКЛ 🟢' : '📺 Трансляция чата: ВЫКЛ 🔴', callback_data: 'toggle_live_chat' }],
-  ];
-  if (isAdmin(chatId)) rows.push([{ text: '⚙️ Админ-панель', callback_data: 'admin_menu' }]);
-  return rows;
-}
+      for (const u of data.result) {
+        lastUpdateId = u.update_id;
 
-function getSubMenuText(chatId) {
-  const u = ensureUser(chatId);
-  const price = getDayPrice(u);
-  const discLine = u.activeDiscount ? `\n🎟 Активная скидка: *${u.activeDiscount}%*` : '';
-  return `💳 *Управление подпиской*\n\n🎁 Новым пользователям даётся *3 дня бесплатно*.\n💰 Текущая цена 1 дня: *$${price.toLocaleString('ru-RU')}*${discLine}\n\n*Как продлить:*\n1. Привяжите игровой ник в главном меню.\n2. Зайдите на *Анархию #1* и переведите сумму:\n\`/pay ${BOT_NICK} ${price}\`\n\nБот автоматически начислит дни сразу после перевода!`;
-}
+        if (u.callback_query) {
+          const cb = u.callback_query;
+          const chat = String(cb.message.chat.id);
+          const user = ensureUser(chat, cb.from);
+          const ans = (t, alert = false) => fetch(tgApi('answerCallbackQuery'), {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ callback_query_id: cb.id, text: t, show_alert: alert })
+          }).catch(() => {});
 
-function getSubMenuButtons() {
-  return [
-    [{ text: '🎟 Ввести промокод', callback_data: 'enter_promo' }],
-    [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
-  ];
-}
+          if (!isAdmin(chat) && botPaused) {
+            await ans('🛠 Бот временно остановлен на техработы.', true);
+            continue;
+          }
 
-function getAdminMenuText() {
-  return `⚙️ *Админ-панель*\n\n👥 Пользователей: *${users.size}*\n🚦 Статус для игроков: *${botPaused ? '⛔ ОСТАНОВЛЕН' : '✅ РАБОТАЕТ'}*\n📢 Автореклама (/ad каждые 10 мин): *${adConfig.enabled ? 'ВКЛ' : 'ВЫКЛ'}*\n📝 Текст рекламы: \`${adConfig.text || 'не задан'}\``;
-}
+          if (cb.data === 'sub_menu') {
+            await ans('');
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg(getSubMenuText(chat), chat, getSubMenuButtons());
+            if (id) user.statusMsgId = id;
+            continue;
+          } else if (cb.data === 'sub_info') {
+            await ans('');
+            const expStr = isAdmin(chat)
+              ? 'Безлимит (Администратор)'
+              : (hasBotAccess(chat)
+                ? `Активна до ${new Date(user.subUntil).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow' })} (МСК)\n⏳ Осталось: ~${Math.max(1, Math.ceil((user.subUntil - Date.now()) / 3600000))} ч.`
+                : 'Не активна (срок истёк)');
+            const infoText = `ℹ️ *Информация о вашей подписке*\n\n👤 Игровой ник: *${user.mcNick || 'не привязан'}*\n💳 Статус: *${expStr}*\n🎟 Активная скидка: *${user.activeDiscount || 0}%*\n💰 Цена продления: *$${getDayPrice(user).toLocaleString('ru-RU')} / день*\n\n🎁 Новым пользователям предоставляется пробный период на *3 дня*.\n📌 Для оплаты привяжите ник и переведите нужную сумму на *Анархии #1*:\n\`/pay ${BOT_NICK} ${getDayPrice(user)}\``;
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg(infoText, chat, { reply_markup: { inline_keyboard: [[{ text: '🔙 К подписке', callback_data: 'sub_menu' }]] } });
+            if (id) user.statusMsgId = id;
+            continue;
+          } else if (cb.data === 'enter_promo') {
+            await ans('');
+            user.awaitingPromo = true;
+            await sendTg('🎟 Введите промокод на скидку ответным сообщением:', chat);
+            continue;
+          }
 
-function getAdminMenuButtons() {
-  return [
-    [{ text: botPaused ? '▶️ Запустить бота для всех' : '⛔ Остановить бота для всех', callback_data: 'adm_toggle_pause' }],
-    [{ text: '🎁 Выдать подписку', callback_data: 'adm_give_sub' }, { text: '🎟 Создать промокод', callback_data: 'adm_make_promo' }],
-    [{ text: adConfig.enabled ? '🔇 Выключить /ad' : '📢 Включить /ad', callback_data: 'adm_toggle_ad' }, { text: '✏️ Текст /ad', callback_data: 'adm_set_ad' }],
-    [{ text: '🔙 Назад в меню', callback_data: 'main_menu' }]
-  ];
+          if (!hasBotAccess(chat) && !['main_menu', 'link_menu', 'sub_menu', 'sub_info', 'enter_promo'].includes(cb.data)) {
+            await ans('⏳ Ваша подписка истекла! Продлите её в разделе «💳 Подписка».', true);
+            continue;
+          }
+
+          if (cb.data === 'main_menu') {
+            await ans('');
+            await sendStatusUpdate(chat, user.notify);
+          } else if (cb.data === 'notify_on' || cb.data === 'notify_off') {
+            user.notify = cb.data === 'notify_on';
+            await ans(user.notify ? '🔔 Уведомления включены' : '🔕 Уведомления выключены');
+            await sendStatusUpdate(chat, user.notify);
+          } else if (cb.data === 'toggle_live_chat') {
+            user.liveChat = !user.liveChat;
+            await ans(user.liveChat ? '📺 Трансляция чата включена' : '📺 Трансляция чата выключена');
+            await sendStatusUpdate(chat, user.notify);
+          } else if (cb.data === 'online_menu') {
+            await ans('');
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg(getOnlineText(), chat, { reply_markup: { inline_keyboard: [[{ text: '🔙 Назад', callback_data: 'main_menu' }]] } });
+            if (id) user.statusMsgId = id;
+          } else if (cb.data === 'filter_menu') {
+            await ans('');
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg('🎯 *Настройка фильтра ивентов:*', chat, getFilterButtons(chat));
+            if (id) user.statusMsgId = id;
+          } else if (cb.data.startsWith('flt_')) {
+            const k = cb.data.slice(4);
+            user.prefs[k] = !user.prefs[k];
+            await ans('Сохранено');
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg('🎯 *Настройка фильтра ивентов:*', chat, getFilterButtons(chat));
+            if (id) user.statusMsgId = id;
+          } else if (cb.data === 'link_menu') {
+            await ans('');
+            user.awaitingNick = true;
+            await sendTg(`🔗 Текущий ник: *${user.mcNick || 'не привязан'}*\n\nОтправьте ваш игровой ник (3–16 символов):`, chat);
+          } else if (cb.data === 'admin_menu' && isAdmin(chat)) {
+            await ans('');
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg(getAdminMenuText(), chat, getAdminMenuButtons());
+            if (id) user.statusMsgId = id;
+          } else if (cb.data === 'adm_toggle_pause' && isAdmin(chat)) {
+            botPaused = !botPaused;
+            await ans(botPaused ? '⛔ Бот остановлен для игроков' : '✅ Бот запущен для игроков');
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg(getAdminMenuText(), chat, getAdminMenuButtons());
+            if (id) user.statusMsgId = id;
+          } else if (cb.data === 'adm_give_sub' && isAdmin(chat)) {
+            await ans('');
+            adminAction = 'give_sub';
+            await sendTg('🎁 Отправьте через пробел: `ID_или_ник количество_дней`\nПример: `123456789 7`', chat);
+          } else if (cb.data === 'adm_make_promo' && isAdmin(chat)) {
+            await ans('');
+            adminAction = 'make_promo';
+            await sendTg('🎟 Отправьте через пробел: `КОД СКИДКА_% ЛИМИТ`\nПример: `SALE50 50 10`', chat);
+          } else if (cb.data === 'adm_toggle_ad' && isAdmin(chat)) {
+            adConfig.enabled = !adConfig.enabled;
+            await ans(adConfig.enabled ? '📢 Автореклама включена' : '🔇 Автореклама выключена');
+            if (user.statusMsgId) await deleteTgMsg(chat, user.statusMsgId);
+            const id = await sendTg(getAdminMenuText(), chat, getAdminMenuButtons());
+            if (id) user.statusMsgId = id;
+          } else if (cb.data === 'adm_set_ad' && isAdmin(chat)) {
+            await ans('');
+            adminAction = 'set_ad';
+            await sendTg('✏️ Отправьте текст рекламы для команды `/ad`:', chat);
+          }
+          continue;
+        }
+        if (u.message && u.message.text) {
+          const chat = String(u.message.chat.id);
+          const txt = u.message.text.trim();
+          const user = ensureUser(chat, u.message.from);
+
+          if (!isAdmin(chat) && botPaused) {
+            await sendTg('🛠 *Технические работы.*\nБот временно приостановлен администратором.', chat);
+            continue;
+          }
+
+          if (isAdmin(chat) && adminAction) {
+            const act = adminAction;
+            adminAction = null;
+            if (act === 'give_sub') {
+              const [target, daysStr] = txt.split(/\s+/);
+              const days = parseInt(daysStr, 10);
+              let found = users.get(target);
+              if (!found) {
+                for (const item of users.values()) {
+                  if (item.mcNick && item.mcNick.toLowerCase() === target.toLowerCase()) { found = item; break; }
+                }
+              }
+              if (!found || !days || days < 1) {
+                await sendTg('❌ Пользователь не найден или неверно указаны дни.', chat);
+              } else {
+                found.subUntil = Math.max(Date.now(), found.subUntil || 0) + days * 86400000;
+                await sendTg(`✅ Выдана подписка на *${days} дн.* пользователю \`${found.id}\`.`, chat);
+                await sendTg(`🎁 Администратор выдал вам бесплатную подписку на *${days} дн.*!`, found.id);
+              }
+              continue;
+            }
+            if (act === 'make_promo') {
+              const [codeRaw, discStr, usesStr] = txt.split(/\s+/);
+              const disc = parseInt(discStr, 10);
+              const uses = parseInt(usesStr, 10) || 1;
+              if (!codeRaw || !disc || disc < 1 || disc > 99) {
+                await sendTg('❌ Неверный формат. Пример: `SALE50 50 10`', chat);
+              } else {
+                promoCodes.set(codeRaw.toUpperCase(), { discount: disc, usesLeft: uses });
+                await sendTg(`✅ Промокод *${codeRaw.toUpperCase()}* на *${disc}%* (${uses} акт.) создан!`, chat);
+              }
+              continue;
+            }
+            if (act === 'set_ad') {
+              adConfig.text = txt.replace(/^\/ad\s+/i, '');
+              await sendTg(`✅ Текст авторекламы сохранён:\n\`/ad ${adConfig.text}\``, chat);
+              continue;
+            }
+          }
+
+          if (user.awaitingPromo) {
+            user.awaitingPromo = false;
+            const p = promoCodes.get(txt.toUpperCase());
+            if (!p || p.usesLeft <= 0) {
+              await sendTg('❌ Промокод не найден или исчерпан.', chat);
+            } else {
+              p.usesLeft -= 1;
+              user.activeDiscount = p.discount;
+              await sendTg(`✅ Промокод активирован! Скидка: *${p.discount}%* (цена дня: *$${getDayPrice(user).toLocaleString('ru-RU')}*).`, chat);
+            }
+            continue;
+          }
+
+          if (user.awaitingNick) {
+            user.awaitingNick = false;
+            if (!/^[a-zA-Z0-9_]{3,16}$/.test(txt)) {
+              await sendTg('❌ Неверный ник. Используйте 3–16 латинских букв, цифр или `_`.', chat);
+            } else {
+              const code = String(Math.floor(1000 + Math.random() * 9000));
+              pendingLinks.set(chat, { nick: txt, code, expiresAt: Date.now() + 180000 });
+              await sendTg(`🔗 Зайдите на *Анархию #1* с ника *${txt}* и напишите в чат код: \`${code}\` (3 мин).`, chat);
+            }
+            continue;
+          }
+
+          if (txt === '/start' || txt.startsWith('/start ')) {
+            await sendStatusUpdate(chat, user.notify);
+          }
+        }
+      }
+    } catch (e) {
+      await new Promise(r => setTimeout(r, 3000));
+    }
+  }
 }
 
 async function refreshServerPing() {
